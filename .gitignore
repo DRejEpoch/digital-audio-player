@@ -1,0 +1,14 @@
+# ESP-IDF build output
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# CAD exports (keep sources, regenerate STLs)
+*.stl
