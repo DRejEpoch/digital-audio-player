@@ -1,3 +1,12 @@
+# Defaults applied when sdkconfig is generated (delete sdkconfig to re-apply).
+
+# Full speed: decoding and USB audio want the CPU headroom.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# Matches the 8 MB flash chip esptool detected on the DevKit.
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# 1 ms tick so short delays and debounce timing are accurate.
 CONFIG_FREERTOS_HZ=1000
+# Hardware watchpoint at each task's stack end: an overflow stops immediately with
+# a clear "stack overflow" panic instead of silently corrupting other memory
+# (how the minimp3 stack overflow first showed up as a crash in the UART driver).
+CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
