@@ -10,3 +10,6 @@ CONFIG_FREERTOS_HZ=1000
 # a clear "stack overflow" panic instead of silently corrupting other memory
 # (how the minimp3 stack overflow first showed up as a crash in the UART driver).
 CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y
+# Custom partition table (partitions.csv): 3 MB app slot for the embedded clips.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

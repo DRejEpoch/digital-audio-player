@@ -1,0 +1,6 @@
+# Name,   Type, SubType, Offset,  Size
+# 3 MB app slot (default is 1 MB) so the embedded test clips fit.
+# The board has 8 MB of flash; the rest stays free for now.
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 3M,
