@@ -1,32 +1,47 @@
-// DAP firmware, stage 3 (original ESP32 prototype):
-// plays a playlist of MP3 and FLAC files embedded in flash, in a loop, through
-// the audio sink. BOOT button (GPIO0) toggles play/pause.
+/**
+ * @file main.c
+ * @brief DAP firmware entry point. Stage 3: original ESP32 prototype.
+ *
+ * Plays a playlist of MP3 and FLAC clips embedded in flash, in a loop, through the built-in
+ * DAC sink, and logs decode load and memory after each track. The BOOT button (GPIO0)
+ * toggles play/pause.
+ *
+ * Tasks:
+ *  - player  (core 1, priority 10, 24 KB stack): decodes and outputs audio;
+ *  - buttons (core 0, priority 5): polls the BOOT button.
+ */
 #include <stdbool.h>
+
+#include "driver/gpio.h"
+#include "esp_chip_info.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "driver/gpio.h"
-#include "esp_log.h"
-#include "esp_chip_info.h"
+
 #include "audio_sink.h"
 #include "player.h"
 
 static const char *TAG = "dap";
 
-#define BTN_PLAY GPIO_NUM_0  // BOOT button on the DevKit
+#define BTN_PLAY GPIO_NUM_0 /**< BOOT button on the DevKit (active low). */
 
-// Test clips linked into the firmware by EMBED_FILES (see main/CMakeLists.txt);
-// the build system creates start/end symbols from each file name.
-// Temporary until the SD card arrives.
-#define EMBEDDED(sym) \
-    extern const uint8_t sym##_start[] asm("_binary_" #sym "_start"); \
+/**
+ * Declare the start/end symbols of a file linked in with EMBED_FILES (main/CMakeLists.txt).
+ * The build system names them after the file, e.g. test.mp3 -> _binary_test_mp3_start.
+ * Temporary: the clips will be replaced by files on the SD card.
+ */
+#define EMBEDDED(sym)                                                                              \
+    extern const uint8_t sym##_start[] asm("_binary_" #sym "_start");                              \
     extern const uint8_t sym##_end[] asm("_binary_" #sym "_end");
 EMBEDDED(test_mp3)
 EMBEDDED(test16_44k_flac)
 EMBEDDED(test24_48k_flac)
 
+/** @brief A playlist entry: a file held in flash. */
 typedef struct {
-    const char *name;
-    const uint8_t *start, *end;
+    const char *name;     /**< File name, for logs. */
+    const uint8_t *start; /**< First byte of the file. */
+    const uint8_t *end;   /**< One past the last byte. */
 } track_t;
 
 static const track_t s_playlist[] = {
@@ -36,10 +51,17 @@ static const track_t s_playlist[] = {
 };
 #define N_TRACKS (sizeof(s_playlist) / sizeof(s_playlist[0]))
 
-// Written by button_task, read by the player between decodes. A single bool
-// write is atomic on Xtensa, so volatile is enough here, without a mutex.
+/**
+ * Pause flag: written by button_task, read by the player between decodes. A single bool
+ * write is atomic on Xtensa, so volatile is enough here, without a mutex.
+ */
 static volatile bool s_paused = false;
 
+/**
+ * @brief Toggle s_paused on each BOOT-button press.
+ *
+ * Polls every 30 ms, which also debounces: contact bounce settles well within one period.
+ */
 static void button_task(void *arg)
 {
     gpio_config_t io = {
@@ -51,16 +73,19 @@ static void button_task(void *arg)
     int last = 1;
     for (;;) {
         int now = gpio_get_level(BTN_PLAY);
-        if (last == 1 && now == 0) {  // falling edge = press
+        if (last == 1 && now == 0) {  // falling edge = press (active low)
             s_paused = !s_paused;
             ESP_LOGI(TAG, "%s", s_paused ? "PAUSE" : "PLAY");
         }
         last = now;
-        vTaskDelay(pdMS_TO_TICKS(30));  // poll period doubles as debounce
+        vTaskDelay(pdMS_TO_TICKS(30));
     }
 }
 
-// Plays the playlist forever and logs performance stats after each track.
+/**
+ * @brief Play the playlist forever, logging performance after each track.
+ * @param arg The audio_sink_t to play through.
+ */
 static void player_task(void *arg)
 {
     audio_sink_t *sink = arg;
@@ -90,12 +115,13 @@ static void player_task(void *arg)
     }
 }
 
-void app_main(void)
+/** @brief ESP-IDF entry point: logs chip info and starts the player and button tasks. */
+void app_main(void)  // NOLINT(misc-use-internal-linkage): called by ESP-IDF by name
 {
     esp_chip_info_t info;
     esp_chip_info(&info);
-    ESP_LOGI(TAG, "DAP prototype: chip model %d, %d cores, rev %d",
-             info.model, info.cores, info.revision);
+    ESP_LOGI(TAG, "DAP prototype: chip model %d, %d cores, rev %d", info.model, info.cores,
+             info.revision);
 
     audio_sink_t *sink = audio_sink_dac_get();
     ESP_LOGI(TAG, "audio sink: %s (GPIO25/26)", sink->name);

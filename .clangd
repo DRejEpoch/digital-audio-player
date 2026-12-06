@@ -1,0 +1,7 @@
+# clangd (editor IntelliSense) settings. ESP-IDF's own compile database uses GCC/Xtensa flags
+# clangd can't parse, so use the clang-compatible copy made by tools/clang_tidy_db.py
+# (run tools/lint.sh, or that script, after a build).
+CompileFlags:
+  CompilationDatabase: firmware/build/clang-tidy
+Diagnostics:
+  UnusedIncludes: Strict

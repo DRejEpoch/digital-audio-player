@@ -1,0 +1,73 @@
+# Static analysis for the firmware (project code in firmware/main only; vendored decoders are
+# excluded). Run: tools/lint.sh
+#
+# Enabled: bug-finding (bugprone, clang-analyzer, cert), performance, and a readability subset.
+# Disabled, with reasons:
+#   bugprone-easily-swappable-parameters  noisy for C APIs like (data, len)
+#   bugprone-signed-bitwise               fires inside ESP-IDF logging macros
+#   bugprone-reserved-identifier, cert-dcl37-c, cert-dcl51-cpp
+#                                         ESP-IDF headers use __FOO__ guards; can't fix
+#   bugprone-assignment-in-if-condition   allowed idiom
+#   cert-err33-c                          not every printf/memset result needs checking
+#   readability-magic-numbers             audio code is full of legitimate constants (44100, 1152...)
+#   readability-identifier-length         i, n, s, t are fine in small scopes
+#   readability-function-cognitive-complexity  revisit when functions grow
+#   readability-implicit-bool-conversion  C's && / == yield int; int-as-bool is idiomatic C
+#   readability-math-missing-parentheses  2 * i + 1 is clearer without them
+#   misc-unused-parameters                C (pre-C23) can't omit names of callback params the
+#                                         interface requires
+#   misc-header-include-cycle             reported inside ESP-IDF's FreeRTOS headers
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling  flags every memcpy/memset
+---
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  -bugprone-reserved-identifier,
+  -bugprone-assignment-in-if-condition,
+  cert-*,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err33-c,
+  clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  performance-*,
+  readability-*,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -readability-function-cognitive-complexity,
+  -readability-implicit-bool-conversion,
+  -readability-math-missing-parentheses,
+  misc-*,
+  -misc-include-cleaner,
+  -misc-unused-parameters,
+  -misc-header-include-cycle
+WarningsAsErrors: ''
+HeaderFilterRegex: '.*/firmware/main/.*'
+CheckOptions:
+  # Naming follows ESP-IDF: snake_case everything, UPPER_CASE macros and enum constants.
+  - key: readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.VariableCase
+    value: lower_case
+  # ESP-IDF convention: each file's log tag is `static const char *TAG`.
+  - key: readability-identifier-naming.VariableIgnoredRegexp
+    value: '^TAG$'
+  - key: readability-identifier-naming.ParameterCase
+    value: lower_case
+  - key: readability-identifier-naming.StructCase
+    value: lower_case
+  - key: readability-identifier-naming.TypedefCase
+    value: lower_case
+  - key: readability-identifier-naming.TypedefSuffix
+    value: _t
+  - key: readability-identifier-naming.MacroDefinitionCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.EnumConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.GlobalConstantIgnoredRegexp
+    value: '^(TAG|s_[a-z0-9_]+|decoder_[a-z0-9]+)$'  # s_ = file-static (ESP-IDF)
+...

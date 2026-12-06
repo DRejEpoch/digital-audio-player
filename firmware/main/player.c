@@ -1,17 +1,24 @@
+/**
+ * @file player.c
+ * @brief Playback loop: decoder -> sink, with pause support and decode timing.
+ */
 #include "player.h"
+
 #include <string.h>
+
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 static const char *TAG = "player";
 
-// Decode buffer: interleaved stereo, sized for the largest decoder read.
+/** Frames of silence written per loop pass while paused. */
+#define PAUSE_CHUNK_FRAMES 256
+
+/** Decode buffer: interleaved stereo, sized for the largest decoder read. */
 static int16_t s_buf[DECODER_MAX_FRAMES * 2];
 
 esp_err_t player_play(const uint8_t *data, size_t len, audio_sink_t *sink,
-                      volatile bool *paused, play_stats_t *stats)
+                      const volatile bool *paused, play_stats_t *stats)
 {
     memset(stats, 0, sizeof(*stats));
 
@@ -29,7 +36,7 @@ esp_err_t player_play(const uint8_t *data, size_t len, audio_sink_t *sink,
     ESP_LOGI(TAG, "%s: %lu Hz, %u-bit, %u ch%s", ti->codec, (unsigned long)ti->sample_rate,
              ti->bits, ti->channels, ti->bitrate_kbps ? "" : " (VBR/lossless)");
 
-    // Open per track, so a file at a new sample rate reconfigures the output.
+    // Opened per track, so a file at a new sample rate reconfigures the output.
     err = sink->open(sink, ti->sample_rate);
     if (err != ESP_OK) {
         dec->close();
@@ -37,13 +44,15 @@ esp_err_t player_play(const uint8_t *data, size_t len, audio_sink_t *sink,
     }
 
     for (;;) {
-        // Paused: keep feeding silence rather than stopping the sink, so the
-        // output stays clocked and resuming has no click or restart delay.
-        // write() blocks on the DMA queue, which also paces this loop.
+        // Paused: keep feeding silence rather than stopping the sink, so the output stays
+        // clocked and resuming has no click or restart delay. write() blocks on the output
+        // buffer, which also paces this loop.
         if (*paused) {
-            memset(s_buf, 0, 256 * 2 * sizeof(int16_t));
-            err = sink->write(sink, s_buf, 256);
-            if (err != ESP_OK) break;
+            memset(s_buf, 0, PAUSE_CHUNK_FRAMES * 2 * sizeof(int16_t));
+            err = sink->write(sink, s_buf, PAUSE_CHUNK_FRAMES);
+            if (err != ESP_OK) {
+                break;
+            }
             continue;
         }
 
@@ -56,13 +65,17 @@ esp_err_t player_play(const uint8_t *data, size_t len, audio_sink_t *sink,
             err = ESP_FAIL;
             break;
         }
-        if (n == 0) break;  // end of stream
+        if (n == 0) {
+            break;  // end of stream
+        }
 
         stats->reads++;
         stats->audio_us += (uint64_t)n * 1000000ULL / ti->sample_rate;
 
         err = sink->write(sink, s_buf, n);
-        if (err != ESP_OK) break;
+        if (err != ESP_OK) {
+            break;
+        }
     }
 
     sink->close(sink);

@@ -12,3 +12,10 @@ firmware/managed_components/
 
 # CAD exports (keep sources, regenerate STLs)
 *.stl
+
+# Vim session files
+.session.vim
+Session.vim
+
+# Claude Code personal settings (shared settings live in .claude/settings.json)
+.claude/settings.local.json

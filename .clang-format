@@ -1,0 +1,62 @@
+# Code style: ESP-IDF style (https://docs.espressif.com/projects/esp-idf/en/stable/esp32/contribute/style-guide.html)
+# expressed for clang-format, plus mandatory braces. See .claude/CLAUDE.md for the rules
+# clang-format can't enforce (naming, Doxygen comments, etc.).
+# Apply: tools/format.sh   Check only: tools/format.sh --check
+---
+Language: Cpp
+BasedOnStyle: LLVM
+
+# Layout
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+ColumnLimit: 100
+MaxEmptyLinesToKeep: 1
+KeepEmptyLines:
+  AtStartOfBlock: false
+InsertNewlineAtEOF: true
+
+# Braces: function bodies on their own line, everything else K&R
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterControlStatement: Never
+  AfterStruct: false
+  AfterEnum: false
+  AfterUnion: false
+  BeforeElse: false
+InsertBraces: true                      # every if/for/while body gets braces
+
+# No single-line bodies
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+
+# Declarations and expressions
+PointerAlignment: Right                 # int *p, as in ESP-IDF
+IndentCaseLabels: true
+SpaceAfterCStyleCast: false
+AlignAfterOpenBracket: Align
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments:
+  Kind: Always
+  OverEmptyLines: 0
+SpacesBeforeTrailingComments: 2
+BinPackArguments: true
+BinPackParameters: true
+
+# Includes, in groups separated by a blank line:
+#   own header ("foo.h" in foo.c), C library <...>, FreeRTOS / ESP-IDF, then project and
+#   third-party headers. Sorted within each group.
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<'
+    Priority: 1
+  - Regex: '^"(freertos|driver|esp_|soc|hal|sdkconfig)'
+    Priority: 2
+  - Regex: '^"'
+    Priority: 3
+...
