@@ -3,7 +3,11 @@
 A small 3D-printed L-shaped case holds an ESP32-S3, a microSD card, a battery and the power
 electronics. The Cayin RU3 USB-C DAC/amp docks into the notch of the L, and together they form
 one rectangle. The ESP32-S3 reads music from the SD card, decodes it and streams it to the RU3
-over USB audio (UAC2). The RU3 handles D/A conversion and headphone amplification.
+over USB audio (UAC2, or UAC 1.0 as a fallback). The RU3 handles D/A conversion and headphone
+amplification.
+
+**Status (Dec 2026):** controller chosen = ESP32-S3. Firmware prototype (MP3 + FLAC decoding)
+runs on an original ESP32 while the S3 parts ship.
 
 ---
 
@@ -12,7 +16,9 @@ over USB audio (UAC2). The RU3 handles D/A conversion and headphone amplificatio
 | Spec | Value |
 |---|---|
 | DAC chip | ESS ES9069Q (single) |
+| USB audio processor | SPV5068 (RISC-V dual-core) |
 | Input | USB-C |
+| USB audio class | **UAC 2.0 and UAC 1.0**; switch in the Cayin Control app |
 | PCM | up to 32-bit / 768 kHz |
 | DSD | native DSD512 |
 | MQA | not mentioned in any source (probably unsupported) |
@@ -30,7 +36,8 @@ Sources: [Apos Audio](https://apos.audio/products/cayin-ru3-portable-usb-dac-amp
 [Bloom Audio](https://bloomaudio.com/collections/portable-dac-amp-combos/products/cayin-ru3),
 [Phileweb](https://www.phileweb.com/sp/news/d-av/202512/24/64188.html),
 [Moonstar Reviews](https://moonstarreviews.net/cayin-ru3-review/),
-[Headfonics](https://headfonics.com/?p=79859).
+[Headfonics](https://headfonics.com/?p=79859),
+[Apos RU3 announcement](https://apos.audio/blogs/news/new-cayin-ru3-dongle-dac-amp) (chips, UAC modes).
 
 ---
 
@@ -39,9 +46,9 @@ Sources: [Apos Audio](https://apos.audio/products/cayin-ru3-portable-usb-dac-amp
 | Chip | Can it drive the RU3? |
 |---|---|
 | Original ESP32 (e.g. the ESP32-D0WD-V3 DevKit on hand) | **No.** It has no USB host/OTG port. Use it to prototype the SD card, decoding and UI. |
-| **ESP32-S3** | **Yes, probably.** Full-speed USB-OTG host. UAC2 host driver: [averyy/usb_host_uac2](https://components.espressif.com/components/averyy/usb_host_uac2/versions/0.2.0/readme) (ESP-IDF ≥ 5.4). Espressif's own [usb_host_uac](https://components.espressif.com/components/espressif/usb_host_uac/versions/1.2.0/readme) supports UAC 1.0 only. |
-| ESP32-P4 | High-speed USB, but no UAC2 host driver confirmed. |
-| Raspberry Pi Zero 2 W | **Fallback.** UAC2 works natively on Linux. Costs: higher power draw, ~15 s boot, larger case. |
+| **ESP32-S3** ✅ **chosen** | **Probably.** Full-speed USB-OTG host. UAC2 host driver: [averyy/usb_host_uac2](https://components.espressif.com/components/averyy/usb_host_uac2/versions/0.2.0/readme) (ESP-IDF ≥ 5.4, S3 only, tested only with a miniDSP 2x4 HD). Espressif's own [usb_host_uac](https://components.espressif.com/components/espressif/usb_host_uac/versions/1.2.0/readme) supports UAC 1.0, which the RU3 also offers. |
+| ESP32-P4 | High-speed USB, but the UAC2 driver above is S3-only; it would need porting. |
+| Raspberry Pi Zero 2 W | **Considered, not chosen.** High-speed USB, UAC2 and DSD work natively on Linux. Costs: ~0.7–1.2 W draw (about half the battery life), ~15–30 s boot, SD-card corruption risk on sudden power loss. |
 
 **Why GPIO can't stand in for USB:**
 - I2S on GPIO is fine for an external DAC, but the RU3 has no I2S input.
@@ -49,32 +56,60 @@ Sources: [Apos Audio](https://apos.audio/products/cayin-ru3-portable-usb-dac-amp
   full-speed isochronous transfers, which aren't allowed at low speed.
 - A MAX3421E SPI USB host chip would work electrically, but no UAC driver exists for it on the ESP32.
 
-**Full-speed bandwidth limit:** about 1 MB/s isochronous, so stereo up to about **24-bit/96 kHz**.
-192 kHz files and DSD need converting.
+**Full-speed bandwidth limit (realistic ceiling: 48 kHz / 24-bit):**
+- The UAC2 driver's largest playback packet is **600 bytes per 1 ms frame** (360 if duplex is enabled).
+- 48 kHz × 2 ch × 4-byte samples = 384 B/ms ✅. 96 kHz × 2 × 4 = 768 B/ms ❌. 96 kHz would only fit
+  (576 B/ms) if the RU3 offers a 3-byte (packed 24-bit) format, which isn't known.
+- DSD is not possible. Hi-res files must be resampled to 48 kHz on the ESP32.
+- **44.1 kHz caveat:** the driver doesn't support *implicit* feedback on asynchronous endpoints. If the RU3
+  uses implicit feedback, 44.1 kHz may fail and everything would be resampled to 48 kHz. Test both rates first.
+
+**Fallback ladder if the RU3 misbehaves on the S3:**
+1. Switch the RU3 to **UAC 1.0** in the Cayin app and use Espressif's official `usb_host_uac` (same hardware).
+2. Raspberry Pi Zero 2 W as the controller (same case concept, bigger battery).
 
 **Board chosen:** 7Semi ESP32-S3-DevKitC-1 **N8R8** (8 MB flash, 8 MB PSRAM, dual USB-C).
-- Check whether the native "USB" port outputs 5 V. Espressif's DevKitC-1 doesn't by default;
-  bridge the `USB-OTG` solder jumper or use an OTG Y-cable.
-- In the final build the RU3 gets 5 V straight from the power module, so this only affects bench tests.
+- The board's own USB ports are **not** used for the RU3. The bench and final wiring both connect the RU3
+  through GPIO19/20 (see §5), so the native port's 5 V / `USB-OTG` jumper question doesn't matter.
 
 ---
 
 ## 3. Bill of materials
 
-| Part | Notes | ~Cost |
+Rough Indian retail prices (Robocraze, Robu.in and similar), Dec 2026.
+
+### Stage A: bench test with the RU3
+| Part | Notes | ~₹ |
 |---|---|---|
-| ESP32-S3-DevKitC-1 N8R8 | Ordered | ₹ |
-| USB-C OTG adapter / C-to-C OTG cable | For the first RU3 bench test | |
-| **microSD breakout** | Plain 3.3 V type, no level shifter, so 4-bit SDMMC works | |
-| **LiPo 803040** (8 × 30 × 40 mm, ~1000 mAh) | Must have protection circuit (PCM) | |
-| **Power module** | IP5306 (charge + 5 V boost), or TP4056 USB-C + MT3608 boost | |
-| **USB-C male plug breakout** | The plug the RU3 docks onto | |
-| USB-C female (charging) | Often built into the power module | |
-| Slide switch | Main power | |
-| 5 × tactile buttons | Play/pause, next, prev, vol+, vol− | |
-| 0.96" OLED (optional) | Track info | |
+| ESP32-S3-DevKitC-1 N8R8 (7Semi) | 8 MB flash, 8 MB PSRAM, dual USB-C | 700–950 |
+| USB **data** cable for the board | Flashing and logs | 150–250 |
+| **USB-A female breakout, 4 pins** (VBUS, D−, D+, GND) | The RU3's connection point; no CC resistors needed | 32 |
+| USB-C female breakout with D+/D− (spare) | Only usable as a host with 56 kΩ CC→VBUS resistors (see §5) | 32 |
+| 2 × 56 kΩ resistors | Spare, for the USB-C breakout | few |
+| USB-A male → USB-C male **data** cable, short | Breakout to RU3. Its C end has the 56 kΩ host resistor built in. | 100–200 |
+| Breadboard (830) + jumper wires (M-M, M-F) | | 180–300 |
+| microSD module + microSD card (8–32 GB, FAT32) | Plain 3.3 V module preferred (SDMMC); the common level-shifter module works over SPI from 5 V | 350–550 |
+| 6×6 mm tactile buttons | Play/pause, next, prev, vol+, vol− | 40–80 |
+
+### Stage B: portable / final build
+| Part | Notes | ~₹ |
+|---|---|---|
+| LiPo 1S ~1000 mAh (e.g. 803040) **with protection PCB**, JST lead | | 250–400 |
+| TP4056 USB-C charger **with protection** (DW01 + 8205, 6 pads) | Not the 4-pad version | 30–60 |
+| MT3608 boost converter | Set to 5.0–5.1 V **before** connecting anything | 50–80 |
+| Slide switch | Between battery and boost input | 10–20 |
+| 2 × 100 kΩ resistors | Battery-voltage divider into an ADC pin | few |
+| USB-C **male** plug breakout | The plug the RU3 docks onto; needs 56 kΩ CC→VBUS | |
+| 0.96" SSD1306 I2C OLED (optional) | Track info | 200–300 |
 | 26–28 AWG silicone wire | Internal wiring | |
-| *(prototype only)* PCM5102A I2S DAC | To hear audio from the original ESP32 before the S3 arrives | |
+| *(premium alternative)* Adafruit PowerBoost 1000C | Replaces TP4056 + MT3608; load sharing, low-battery output | 1,500+ |
+
+### Tools
+| Tool | ~₹ |
+|---|---|
+| Temperature-controlled soldering iron kit | 500–1,200 |
+| Digital multimeter | 400–800 |
+| Wire stripper, flush cutters | 150–300 |
 
 ---
 
@@ -142,14 +177,59 @@ Sources: [Apos Audio](https://apos.audio/products/cayin-ru3-portable-usb-dac-amp
 
 - **Skip the board's USB ports:** wire the male plug's D−/D+ straight to GPIO19/20 and feed its
   VBUS from the 5 V rail. Keep the board's UART USB-C reachable through a hole for flashing.
-- **IP5306 quirk:** it switches 5 V off at light load (e.g. while paused). If that happens, use TP4056 + MT3608.
+- **USB-C host signalling (CC):** the male USB-C plug the RU3 docks onto must tell the RU3 a host is
+  attached: a **56 kΩ resistor from CC to VBUS**. Most breakouts are wired the other way (5.1 kΩ to GND,
+  "I'm a device"), so remove those if fitted.
+- **Power module:** TP4056 (with protection) + MT3608 chosen over the IP5306, which switches 5 V off at
+  light load (e.g. while paused).
+- **Battery monitor:** 2 × 100 kΩ divider from battery+ to an ADC pin, so the firmware can show the level
+  and stop cleanly before the protection board cuts power.
 - **Battery life (realistic):** ~0.8–1 W total, so 1000 mAh gives **≈ 3.5–4.5 h** in STD mode, less in HYP.
   A ~16 mm-thick case fits a bigger battery under the board, for 6 h+.
 - **Remove the pin headers** from the dev board to save thickness.
 
+### Bench wiring (Stage A)
+
+```
+USB-A breakout          ESP32-S3 DevKitC
+  VBUS / 5V  ─────────  5V pin        (option 1 only, see below)
+  D−         ─────────  GPIO19
+  D+         ─────────  GPIO20
+  GND        ─────────  GND
+USB-A breakout ══ A-to-C data cable ══ RU3 ── headphones
+```
+Keep D+/D− short (< 10 cm) and twisted together.
+
+- **Option 1, shared power (start here):** board powered from the PC via its UART USB port; breakout
+  VBUS from the board's 5V pin. Use the RU3's **STD** mode on the bench (HYP at high volume can exceed
+  what a PC port supplies).
+- **Option 2, separate RU3 power** (if the RU3 drops out under load): breakout VBUS from a phone charger
+  through the spare USB-C breakout. **Join all grounds**, and **do not** connect the board's 5V pin to
+  that rail: two 5 V sources tied together can back-feed the PC's USB port.
+
+No Y-splitter is needed with either option.
+
 ---
 
-## 6. Measure when the parts arrive
+## 6. Power plan (staged, to protect the RU3)
+
+| Stage | Power source | Battery circuitry? |
+|---|---|---|
+| 1. Bench | PC USB | None |
+| 2. Portable test | Phone power bank into the board's UART port | None |
+| 3. Build the power module | LiPo + TP4056 + MT3608, tested **alone** with nothing valuable attached | Yes |
+| 4. Integrate | Verified module feeds the S3 and the RU3 | Yes |
+
+Rules:
+1. Battery with a protection PCB; TP4056 module with protection (DW01 + 8205).
+2. Set the MT3608 to 5.0–5.1 V with a multimeter **before** connecting any load (they often ship set much higher).
+3. Load-test with the S3 alone first; plug in the RU3 only after the voltage holds under load.
+4. Power switch between battery and boost **input** (the MT3608 doesn't fully turn off by itself).
+5. Don't charge unattended until the build is trusted; use JST connectors, not bare wires.
+
+---
+
+## 7. Measure when the parts arrive
 
 - [ ] Where the RU3's USB-C port sits on its end face (centred? height from the bottom?)
 - [ ] Whether the RU3 has side buttons or a mode switch that must stay reachable
@@ -158,14 +238,16 @@ Sources: [Apos Audio](https://apos.audio/products/cayin-ru3-portable-usb-dac-amp
 
 ---
 
-## 7. Roadmap
+## 8. Roadmap
 
-1. **Prototype on the original ESP32 (now):** ESP-IDF setup, firmware skeleton, audio pipeline,
-   SD card, MP3/FLAC decoding, buttons. Audio out via the built-in 8-bit DAC (GPIO25/26) or a PCM5102A over I2S.
-2. **Go/no-go:** ESP32-S3 + RU3 with the UAC2 host example playing a sine wave.
-3. **Port** the player to the S3, replacing I2S output with USB audio.
-4. **Power:** battery → module → 5 V rail. Measure draw and runtime.
-5. **Case:** parametric OpenSCAD model from real measurements, then test prints.
-6. *(optional)* Custom KiCad PCB with a bare ESP32-S3 module so the arm matches the RU3's 11 mm.
-
-**Fallback if step 2 fails:** Raspberry Pi Zero 2 W as the controller. Same case concept.
+1. ✅ **Prototype on the original ESP32:** ESP-IDF v5.5.6 setup, firmware skeleton, swappable audio sink,
+   MP3 (minimp3) and FLAC (dr_flac) decoding from flash. Measured decode load on one 240 MHz core:
+   MP3 128k 9.7 %, FLAC 16/44.1 7.9 %, FLAC 24/48 10.8 %.
+2. **Go/no-go:** ESP32-S3 + RU3 with the UAC2 host example playing a sine wave, at **both 44.1 and 48 kHz**.
+   If it fails, switch the RU3 to UAC 1.0 and try Espressif's `usb_host_uac`.
+3. **Port** the player to the S3: a USB audio sink in place of the DAC sink; FLAC at full 24-bit;
+   resampling to 48 kHz where needed.
+4. **SD card** playback, file browser, buttons (and optional OLED).
+5. **Power** in the four stages of §6. Measure draw and runtime.
+6. **Case:** parametric OpenSCAD model from real measurements, then test prints.
+7. *(optional)* Custom KiCad PCB with a bare ESP32-S3 module so the arm matches the RU3's 11 mm.
