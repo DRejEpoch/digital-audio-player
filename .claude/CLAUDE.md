@@ -5,20 +5,25 @@ music, decodes it and streams PCM to the RU3 over USB audio. Hardware design, pa
 roadmap: `DESIGN.md`.
 
 ## Current state
-- **Board on the bench:** original ESP32 (ESP32-D0WD-V3, 8 MB flash) on `/dev/ttyUSB0` via CP2102N.
-  It has **no USB host**, so it prototypes everything except the RU3 link. Audio goes out of the
-  built-in 8-bit DAC (GPIO25/26).
-- **Target:** ESP32-S3-DevKitC-1 N8R8 (ordered), RU3 wired to GPIO19 (D-) / GPIO20 (D+).
-- **Firmware:** plays embedded MP3/FLAC test clips in a loop (`firmware/main/assets/`). SD card,
-  USB audio sink and UI are next.
+- **Board on the bench:** ESP32-S3-DevKitC-1 N8R8 (rev v0.2, 8 MB flash, 8 MB octal PSRAM). The
+  build targets it by default (`CONFIG_IDF_TARGET` in `sdkconfig.defaults`; S3-only options in
+  `sdkconfig.defaults.esp32s3`). The S3 has no DAC, so output goes to the **null sink**
+  (`audio_sink_null.c`): paced in real time, silent, logs peak/RMS per track.
+- **RU3 link:** GPIO19 (D-) / GPIO20 (D+), the same pins as the S3's native USB port. Once the
+  firmware runs USB host there, flash and log through the **UART** USB-C port instead.
+- **Old board:** the original ESP32 (no USB host) still builds with `idf.py set-target esp32` and
+  plays through its 8-bit DAC (GPIO25/26); `audio_sink_dac.c` is only compiled for it.
+- **Firmware:** plays embedded MP3/FLAC test clips in a loop (`firmware/main/assets/`). RU3 USB
+  audio sink, SD card and UI are next.
 
 ## Layout
 | Path | What |
 |---|---|
 | `firmware/main/` | Project code: `main.c`, `player.*`, `decoder.*`, `dec_*.c`, `audio_sink*`, `tone.*` |
 | `firmware/components/{minimp3,dr_flac}/` | **Vendored** single-header decoders: never edit the headers |
-| `firmware/partitions.csv`, `sdkconfig.defaults` | 3 MB app slot; build config (delete `sdkconfig` to re-apply defaults) |
-| `tools/` | `format.sh`, `lint.sh`, `clang_tidy_db.py`, `serial_capture.py` |
+| `firmware/partitions.csv`, `sdkconfig.defaults[.esp32s3]` | 3 MB app slot; build config (delete `sdkconfig` to re-apply defaults) |
+| `tools/` | `format.sh`, `lint.sh`, `clang_compile_db.py`, `serial_capture.py` |
+| `KNOWLEDGE/` | Findings and learnings, with how each is known; `datasheets/` has the PDFs. **Read before hardware work; add to it when you learn something** |
 | `firmware/flash.sh` | Flash helper for the manual-reset board |
 
 ## Architecture
@@ -32,7 +37,11 @@ ESP-IDF v5.5.6 lives in `~/esp/esp-idf`. Source it in the same command: `. ~/esp
 - Build: `cd firmware && idf.py build`
 - Format: `tools/format.sh` (check only: `--check`)
 - Lint: `tools/lint.sh` (clang-format check + clang-tidy, warnings fail)
-- Flash + logs: see the `flash-and-monitor` skill. **Flashing needs the user** to press buttons.
+- Symbols: every build also writes `firmware/build/clangd/compile_commands.json` (clang-compatible,
+  all 900+ sources incl. ESP-IDF) for clangd/clang-tidy; `.clangd` points at it. The user navigates
+  with clangd in Neovim (LazyVim), not ctags/cscope.
+- Flash + logs: see the `flash-and-monitor` skill. The S3 flashes hands-free; only the old ESP32
+  needs the user to press buttons.
 
 ## Code style
 ESP-IDF style, enforced by `.clang-format` and `.clang-tidy`; run `tools/lint.sh` before
@@ -60,12 +69,14 @@ Doxygen, written to explain *why* and contracts, not to restate code:
 - **minimp3 uses ~16 KB of stack per decode call.** The player task has 24 KB; an 8 KB stack
   overflowed and crashed in the UART driver. `CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK` now
   catches overflows cleanly.
-- **The board's auto-reset into download mode doesn't work:** the user must hold BOOT, tap EN,
-  release BOOT. Flash at 115200 baud (`flash.sh` does). A flaky cable shows as `urb status -71` in
-  the kernel log.
+- **The original ESP32's auto-reset into download mode doesn't work:** the user must hold BOOT,
+  tap EN, release BOOT, then `MANUAL_RESET=1 BAUD=115200 firmware/flash.sh`. A flaky cable shows
+  as `urb status -71` in the kernel log.
 - **The Bash tool runs zsh:** `"$VAR:s=..."` is a zsh modifier. Write `"${VAR}:s=..."`.
 - `pkill -f <pattern>` kills the shell running it if the pattern is in its own command line.
 - The build is `-Og` (debug); the decoders compile at `-O2` through their component CMake.
+- The S3's FPU is single-precision only: `double` maths is software-emulated, so keep it out of
+  per-sample loops.
 
 ## Working with the user
 - Ask before committing. Messages: imperative subject line, a body explaining why, and the

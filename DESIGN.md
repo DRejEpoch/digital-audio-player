@@ -6,8 +6,8 @@ one rectangle. The ESP32-S3 reads music from the SD card, decodes it and streams
 over USB audio (UAC2, or UAC 1.0 as a fallback). The RU3 handles D/A conversion and headphone
 amplification.
 
-**Status (Dec 2026):** controller chosen = ESP32-S3. Firmware prototype (MP3 + FLAC decoding)
-runs on an original ESP32 while the S3 parts ship.
+**Status (Dec 2026):** ESP32-S3-DevKitC-1 N8R8 on the bench, running the MP3 + FLAC player
+(output: a silent paced sink until the RU3 USB sink exists). Next: the RU3 go/no-go test.
 
 ---
 
@@ -70,7 +70,9 @@ Sources: [Apos Audio](https://apos.audio/products/cayin-ru3-portable-usb-dac-amp
 
 **Board chosen:** 7Semi ESP32-S3-DevKitC-1 **N8R8** (8 MB flash, 8 MB PSRAM, dual USB-C).
 - The board's own USB ports are **not** used for the RU3. The bench and final wiring both connect the RU3
-  through GPIO19/20 (see §5), so the native port's 5 V / `USB-OTG` jumper question doesn't matter.
+  through GPIO19/20 (see §5). Confirmed 2026-12-07: the board's USB socket can't power a device (diode
+  D7 on its VBUS), so an OTG adapter plugged into it leaves the RU3 dark. Details:
+  `KNOWLEDGE/esp32-s3-devkitc-1.md`.
 
 ---
 
@@ -243,6 +245,9 @@ Rules:
 1. ✅ **Prototype on the original ESP32:** ESP-IDF v5.5.6 setup, firmware skeleton, swappable audio sink,
    MP3 (minimp3) and FLAC (dr_flac) decoding from flash. Measured decode load on one 240 MHz core:
    MP3 128k 9.7 %, FLAC 16/44.1 7.9 %, FLAC 24/48 10.8 %.
+1b. ✅ **Player running on the ESP32-S3** (N8R8: 8 MB flash, 8 MB octal PSRAM), output through a
+   silent real-time "null" sink. Decode load on one 240 MHz core: MP3 128k 8.0 %,
+   FLAC 16/44.1 6.2 %, FLAC 24/48 8.0 %. Flashes over the native USB port with no button presses.
 2. **Go/no-go:** ESP32-S3 + RU3 with the UAC2 host example playing a sine wave, at **both 44.1 and 48 kHz**.
    If it fails, switch the RU3 to UAC 1.0 and try Espressif's `usb_host_uac`.
 3. **Port** the player to the S3: a USB audio sink in place of the DAC sink; FLAC at full 24-bit;

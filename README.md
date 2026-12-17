@@ -9,6 +9,7 @@ See [DESIGN.md](DESIGN.md) for specs, layout, wiring and roadmap.
 |---|---|
 | `DESIGN.md` | Hardware design, parts list, case layout, roadmap |
 | `firmware/` | ESP-IDF firmware |
+| `KNOWLEDGE/` | Findings and learnings (measured facts, pitfalls), plus saved datasheets and schematics |
 
 ## Firmware
 
@@ -17,14 +18,18 @@ Requires ESP-IDF v5.5.x installed at `~/esp/esp-idf`.
 ```sh
 cd firmware
 . ~/esp/esp-idf/export.sh
-idf.py set-target esp32      # esp32s3 for the final board
-idf.py build
-./flash.sh                   # original ESP32 DevKit: hold BOOT, tap EN, release BOOT first
-idf.py -p /dev/ttyUSB0 monitor
+idf.py build                 # targets the ESP32-S3 by default
+./flash.sh                   # finds the port and resets the board itself
+idf.py -p /dev/ttyACM0 monitor
 ```
 
-Current stage: original ESP32 prototype playing a test scale through the built-in DAC (GPIO25/26).
-The BOOT button toggles play/pause.
+Current stage: the ESP32-S3 decodes embedded MP3/FLAC clips in a loop through a silent "null"
+sink that keeps real-time pace and logs each track's level, until the RU3 USB sink exists. The
+BOOT button toggles play/pause.
+
+The original ESP32 still works, with audio from its built-in DAC (GPIO25/26):
+`idf.py set-target esp32`, then `MANUAL_RESET=1 BAUD=115200 ./flash.sh` after holding BOOT,
+tapping EN and releasing BOOT.
 
 ## Development
 
@@ -34,8 +39,28 @@ The BOOT button toggles play/pause.
 | Format | `tools/format.sh` (`--check` to verify only) |
 | Lint | `tools/lint.sh`: clang-format check + clang-tidy; any warning fails |
 | Serial log | `~/.espressif/python_env/idf5.5_py3.14_env/bin/python tools/serial_capture.py -t 30` |
-| Editor | `.editorconfig`; clangd uses the clang-compatible compile database from `tools/lint.sh` (`.clangd`) |
+| Symbol navigation | clangd. Every build writes `firmware/build/clangd/compile_commands.json` (project + ESP-IDF sources), which `.clangd` points clangd at. Build once after cloning. |
+| Editor | `.editorconfig` for whitespace and encoding |
 | Claude Code | `.claude/`: project instructions (`CLAUDE.md`) and skills: `verify`, `flash-and-monitor`, `add-audio-format` |
 
 Vendored third-party code (`firmware/components/minimp3`, `firmware/components/dr_flac`) is excluded
 from formatting and linting.
+
+### Symbol navigation (clangd) instead of ctags/cscope
+
+Any editor with an LSP client works. For Neovim with LazyVim: enable the `lang.clangd` extra
+(`:LazyExtras`), and if Mason can't install clangd, set `servers.clangd.mason = false` to use the
+system one. Then:
+
+| cscope / ctags | LazyVim (clangd) |
+|---|---|
+| jump to definition (`Ctrl-]`) | `gd`, back with `Ctrl-o` |
+| find callers / references (`:cs find c` / `s`) | `gr` |
+| find symbol (`:cs find g`) | `<leader>sS` (workspace), `<leader>ss` (this file) |
+| switch .c / .h | `<leader>ch` |
+| call hierarchy | `:lua vim.lsp.buf.incoming_calls()` / `outgoing_calls()` |
+| type info / docs | `K` (shows the Doxygen comments) |
+| rename everywhere | `<leader>cr` |
+
+clangd indexes in the background (cached in `.cache/clangd`, git-ignored). Navigation into ESP-IDF
+implementations works once the first index pass finishes.
