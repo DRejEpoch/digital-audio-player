@@ -4,7 +4,8 @@
  *
  * The player always produces interleaved stereo int16 PCM; a sink delivers it to hardware.
  * Swapping the sink is how the same player runs on different outputs:
- *  - now: the original ESP32's built-in 8-bit DAC (audio_sink_dac.c), for prototyping;
+ *  - the original ESP32's built-in 8-bit DAC (audio_sink_dac.c), for prototyping;
+ *  - a null sink that only paces and measures (audio_sink_null.c), for boards without a DAC;
  *  - next: USB Audio Class to the Cayin RU3 on the ESP32-S3.
  */
 #pragma once
@@ -53,3 +54,10 @@ struct audio_sink {
  * @return The sink singleton; never NULL.
  */
 audio_sink_t *audio_sink_dac_get(void);
+
+/**
+ * @brief Get the null sink: discards audio at real-time pace and logs its level per track.
+ *        Works on any target.
+ * @return The sink singleton; never NULL.
+ */
+audio_sink_t *audio_sink_null_get(void);

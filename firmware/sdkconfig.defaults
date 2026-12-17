@@ -1,8 +1,12 @@
 # Defaults applied when sdkconfig is generated (delete sdkconfig to re-apply).
+# Chip-specific defaults live in sdkconfig.defaults.<target>.
+
+# Build for the ESP32-S3 by default. For the original ESP32: idf.py set-target esp32
+CONFIG_IDF_TARGET="esp32s3"
 
 # Full speed: decoding and USB audio want the CPU headroom.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
-# Matches the 8 MB flash chip esptool detected on the DevKit.
+# Both DevKits have 8 MB of flash (esptool flash_id).
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 # 1 ms tick so short delays and debounce timing are accurate.
 CONFIG_FREERTOS_HZ=1000

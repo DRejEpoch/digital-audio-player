@@ -1,10 +1,12 @@
 /**
  * @file main.c
- * @brief DAP firmware entry point. Stage 3: original ESP32 prototype.
+ * @brief DAP firmware entry point.
  *
- * Plays a playlist of MP3 and FLAC clips embedded in flash, in a loop, through the built-in
- * DAC sink, and logs decode load and memory after each track. The BOOT button (GPIO0)
- * toggles play/pause.
+ * Plays a playlist of MP3 and FLAC clips embedded in flash, in a loop, and logs decode load
+ * and memory after each track. The BOOT button (GPIO0) toggles play/pause.
+ *
+ * Output: the built-in DAC on the original ESP32; the null sink (paced, measured, silent) on
+ * chips without one, such as the ESP32-S3, until the RU3 USB sink exists.
  *
  * Tasks:
  *  - player  (core 1, priority 10, 24 KB stack): decodes and outputs audio;
@@ -14,12 +16,17 @@
 
 #include "driver/gpio.h"
 #include "esp_chip_info.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "soc/soc_caps.h"
 
 #include "audio_sink.h"
 #include "player.h"
+#if SOC_USB_OTG_SUPPORTED
+#include "usb_probe.h"
+#endif
 
 static const char *TAG = "dap";
 
@@ -53,7 +60,7 @@ static const track_t s_playlist[] = {
 
 /**
  * Pause flag: written by button_task, read by the player between decodes. A single bool
- * write is atomic on Xtensa, so volatile is enough here, without a mutex.
+ * write is atomic on Xtensa (ESP32 and ESP32-S3), so volatile is enough here, without a mutex.
  */
 static volatile bool s_paused = false;
 
@@ -123,8 +130,16 @@ void app_main(void)  // NOLINT(misc-use-internal-linkage): called by ESP-IDF by 
     ESP_LOGI(TAG, "DAP prototype: chip model %d, %d cores, rev %d", info.model, info.cores,
              info.revision);
 
+#if SOC_DAC_SUPPORTED
     audio_sink_t *sink = audio_sink_dac_get();
     ESP_LOGI(TAG, "audio sink: %s (GPIO25/26)", sink->name);
+#else
+    audio_sink_t *sink = audio_sink_null_get();
+    ESP_LOGI(TAG, "audio sink: %s (no DAC on this chip; audio is decoded, timed and discarded)",
+             sink->name);
+#endif
+    ESP_LOGI(TAG, "PSRAM: %u KB free",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 
     // Player: core 1, high priority, so audio isn't starved by other work. Its stack
     // is 24 KB because minimp3 puts ~16 KB of scratch on the stack in every
@@ -132,4 +147,10 @@ void app_main(void)  // NOLINT(misc-use-internal-linkage): called by ESP-IDF by 
     xTaskCreatePinnedToCore(player_task, "player", 24576, sink, 10, NULL, 1);
     // Buttons: core 0, lower priority. Polling every 30 ms is plenty for buttons.
     xTaskCreatePinnedToCore(button_task, "buttons", 2048, NULL, 5, NULL, 0);
+
+#if SOC_USB_OTG_SUPPORTED
+    // RU3 go/no-go step 1: log what's plugged into the USB port. Takes over GPIO19/20, so
+    // from here on the board talks to the PC only through its UART port.
+    usb_probe_start();
+#endif
 }

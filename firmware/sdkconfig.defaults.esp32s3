@@ -1,0 +1,7 @@
+# ESP32-S3-DevKitC-1 N8R8 only (applied on top of sdkconfig.defaults).
+
+# 8 MB of octal PSRAM inside the chip package (esptool: "Embedded PSRAM 8MB (AP_3v3)").
+# Added to the heap, so large buffers (SD reads, USB audio queues) can live there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
